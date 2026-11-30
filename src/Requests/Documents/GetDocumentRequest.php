@@ -6,6 +6,7 @@ namespace Ecourier\Requests\Documents;
 
 use Ecourier\Data\Responses\DocumentData;
 use Ecourier\Requests\Concerns\EncodesPathParameters;
+use Ecourier\Support\ResponseBody;
 use Saloon\Enums\Method;
 use Saloon\Http\Request;
 use Saloon\Http\Response;
@@ -27,6 +28,6 @@ class GetDocumentRequest extends Request
 
     public function createDtoFromResponse(Response $response): DocumentData
     {
-        return DocumentData::fromArray($response->array());
+        return DocumentData::fromArray(ResponseBody::decode($response));
     }
 }
