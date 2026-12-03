@@ -9,7 +9,8 @@ use Ecourier\Data\Responses\CompanyAuthorisationSignerData;
 final readonly class CreateCompanyData
 {
     /**
-     * The signer may only be omitted by teams that submit their own signed authorisation PDF.
+     * The signer is required in the standard signing flow. Teams with a Custom signing flow or the intermediary
+     * flow may omit it.
      */
     public function __construct(
         public string $name,
