@@ -114,6 +114,8 @@ $company->authorisation?->signUrl;     // Send the signer here to sign
 $company->authorisation?->redirectUrl; // 'https://example.com/onboarding/authorisation-complete'
 ```
 
+The `signer` is required in the standard signing flow. Teams with a Custom signing flow or the intermediary flow can leave it out, and no agreement is created. In the intermediary flow, participants can be created as soon as the company exists.
+
 ### Submit a signed authorisation PDF
 
 Teams with a Custom signing flow can collect the end-user authorisation themselves. Create the company without a `signer`, then upload the signed agreement (a PDF up to 1 MB):
@@ -636,13 +638,13 @@ The SDK throws a typed exception for every error response from the API — no ch
 
 | Exception | When |
 |---|---|
-| `BadRequestException` | Malformed request, e.g. invalid JSON |
+| `BadRequestException` | The request cannot be carried out as sent, e.g. an unknown filter, XML that is not well-formed, or a sender that is not one of your participants |
 | `AuthenticationException` | Invalid or missing API key |
 | `PaymentRequiredException` | Insufficient balance to send the document |
 | `ForbiddenException` | The API key is not allowed to do this, or the team is suspended from live mode |
 | `NotFoundException` | Resource does not exist |
 | `GoneException` | The document content has expired |
-| `ValidationException` | Invalid request payload |
+| `ValidationException` | Invalid request payload, or a request the API refuses, such as deleting a company that still has participants |
 | `FailedDependencyException` | An upstream registry or network lookup failed |
 | `EcourierException` | Any other error, such as a server error or a non-JSON response like a proxy's 502 page |
 
@@ -668,6 +670,8 @@ try {
     $e->getResponse()->status();
 }
 ```
+
+`getErrors()` is empty when the API rejects a request for a reason that is not tied to a field.
 
 Some errors carry a machine-readable code, so you can tell them apart without parsing the message. `getErrorCode()` returns it, or `null` when the error has none:
 

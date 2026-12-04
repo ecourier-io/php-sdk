@@ -100,6 +100,27 @@ it('throws validation exception on 422 with errors', function () {
     }
 })->throws(ValidationException::class);
 
+it('throws validation exception on 422 without errors', function () {
+    $mockClient = new MockClient([
+        GetCompanyRequest::class => MockResponse::make(
+            body: json_encode(['message' => 'The request could not be processed.']),
+            status: 422,
+            headers: ['Content-Type' => 'application/json'],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    try {
+        $connector->companies()->get('comp_01abc');
+    } catch (ValidationException $e) {
+        expect($e->getErrors())->toBe([]);
+        expect($e->getMessage())->toBe('The request could not be processed.');
+        throw $e;
+    }
+})->throws(ValidationException::class);
+
 it('maps error statuses to exceptions', function (int $status, string $exception) {
     $mockClient = new MockClient([
         GetCompanyRequest::class => MockResponse::make(
