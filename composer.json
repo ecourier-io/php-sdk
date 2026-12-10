@@ -10,6 +10,7 @@
         "saloonphp/pagination-plugin": "^2.0"
     },
     "suggest": {
+        "ecourier/ecourier-laravel": "Laravel integration: service provider, config and webhook handling",
         "illuminate/collections": "Required to use collect() on list() paginators"
     },
     "require-dev": {
