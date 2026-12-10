@@ -13,6 +13,7 @@ use Ecourier\Exceptions\ForbiddenException;
 use Ecourier\Exceptions\GoneException;
 use Ecourier\Exceptions\NotFoundException;
 use Ecourier\Exceptions\PaymentRequiredException;
+use Ecourier\Exceptions\RateLimitExceededException;
 use Ecourier\Exceptions\ValidationException;
 use Ecourier\Resources\CompaniesResource;
 use Ecourier\Resources\DocumentsResource;
@@ -96,6 +97,7 @@ class EcourierConnector extends Connector
                 410 => GoneException::fromResponse($response),
                 422 => ValidationException::fromResponse($response),
                 424 => FailedDependencyException::fromResponse($response),
+                429 => RateLimitExceededException::fromResponse($response),
                 default => EcourierException::fromResponse($response),
             };
         });

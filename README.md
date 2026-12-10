@@ -661,6 +661,7 @@ The SDK throws a typed exception for every error response from the API — no ch
 | `GoneException` | The document content has expired |
 | `ValidationException` | Invalid request payload, or a request the API refuses, such as deleting a company that still has participants |
 | `FailedDependencyException` | An upstream registry or network lookup failed |
+| `RateLimitExceededException` | The team sent more requests than its rate limit allows |
 | `EcourierException` | Any other error, such as a server error or a non-JSON response like a proxy's 502 page |
 
 All exceptions extend `EcourierException`, so you can catch broadly or narrowly, and `getResponse()` gives you the HTTP response, including its status code. An ID or lookup identifier that is empty, `.` or `..` throws `InvalidArgumentException` before any request is made.
@@ -705,6 +706,25 @@ The response from `getResponse()` holds the request that was sent, but its `Auth
 The connector keeps the key out of `print_r()`, `var_dump()` and `dump()` too, and cannot be serialized. To use the SDK from a queued job, create the connector inside the job instead of passing it in.
 
 A `Saloon\Exceptions\Request\FatalRequestException`, thrown when the API cannot be reached at all, comes from Saloon and still holds the unmasked request.
+
+### Rate limiting
+
+The API limits how many requests a team can make per minute. Above the limit it answers with a `RateLimitExceededException`, whose error code is `Api.RateLimitExceeded`. The exception reads the rate limit headers of the response, and each method returns `null` when its header is missing:
+
+```php
+use Ecourier\Exceptions\RateLimitExceededException;
+
+try {
+    $company = $ecourier->companies()->find('comp_01abc');
+} catch (RateLimitExceededException $e) {
+    $e->getRetryAfter(); // 42, the seconds to wait before trying again
+    $e->getLimit();      // 300, the requests allowed per minute
+    $e->getRemaining();  // 0, the requests left in the current minute
+    $e->getResetsAt();   // DateTimeImmutable, when the limit resets
+}
+```
+
+The SDK does not retry for you. Wait `getRetryAfter()` seconds before sending the request again.
 
 ### Failures without an error response
 

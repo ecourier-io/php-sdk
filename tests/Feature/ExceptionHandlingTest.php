@@ -21,6 +21,7 @@ use Ecourier\Exceptions\ForbiddenException;
 use Ecourier\Exceptions\GoneException;
 use Ecourier\Exceptions\NotFoundException;
 use Ecourier\Exceptions\PaymentRequiredException;
+use Ecourier\Exceptions\RateLimitExceededException;
 use Ecourier\Exceptions\ValidationException;
 use Ecourier\Requests\Companies\GetCompanyRequest;
 use Ecourier\Requests\Documents\SendDocumentAsJsonRequest;
@@ -150,6 +151,7 @@ it('maps error statuses to exceptions', function (int $status, string $exception
     [403, ForbiddenException::class],
     [410, GoneException::class],
     [424, FailedDependencyException::class],
+    [429, RateLimitExceededException::class],
     [500, EcourierException::class],
 ]);
 
@@ -307,3 +309,81 @@ it('keeps the api key out of dumps of an exception, and keeps the rest', functio
 
     $this->fail('Expected a NotFoundException.');
 });
+
+it('throws a rate limit exception on 429 that tells when to retry', function () {
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient(new MockClient([
+        GetCompanyRequest::class => MockResponse::make(
+            body: ['code' => 'Api.RateLimitExceeded', 'message' => 'Too many requests. Retry after the time in the Retry-After header.'],
+            status: 429,
+            headers: [
+                'Content-Type' => 'application/json',
+                'Retry-After' => '42',
+                'X-RateLimit-Limit' => '300',
+                'X-RateLimit-Remaining' => '0',
+                'X-RateLimit-Reset' => '1765375200',
+            ],
+        ),
+    ]));
+
+    try {
+        $connector->companies()->get('comp_01abc');
+    } catch (RateLimitExceededException $e) {
+        expect($e->getErrorCode())->toBe('Api.RateLimitExceeded')
+            ->and($e->getMessage())->toBe('Too many requests. Retry after the time in the Retry-After header.')
+            ->and($e->getCode())->toBe(429)
+            ->and($e->getRetryAfter())->toBe(42)
+            ->and($e->getLimit())->toBe(300)
+            ->and($e->getRemaining())->toBe(0)
+            ->and($e->getResetsAt()?->getTimestamp())->toBe(1765375200);
+
+        return;
+    }
+
+    $this->fail('Expected a RateLimitExceededException.');
+});
+
+it('reads a retry-after given as an http date', function () {
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient(new MockClient([
+        GetCompanyRequest::class => MockResponse::make(
+            body: ['message' => 'Too many requests.'],
+            status: 429,
+            headers: ['Retry-After' => gmdate('D, d M Y H:i:s \\G\\M\\T', time() + 30)],
+        ),
+    ]));
+
+    try {
+        $connector->companies()->get('comp_01abc');
+    } catch (RateLimitExceededException $e) {
+        expect($e->getRetryAfter())->toBeGreaterThanOrEqual(28)->toBeLessThanOrEqual(30);
+
+        return;
+    }
+
+    $this->fail('Expected a RateLimitExceededException.');
+});
+
+it('has no rate limit details when the 429 has no or unreadable headers', function (array $headers) {
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient(new MockClient([
+        GetCompanyRequest::class => MockResponse::make(body: '<html>429 Too Many Requests</html>', status: 429, headers: $headers),
+    ]));
+
+    try {
+        $connector->companies()->get('comp_01abc');
+    } catch (RateLimitExceededException $e) {
+        expect($e->getMessage())->toBe('Request failed with status 429.')
+            ->and($e->getRetryAfter())->toBeNull()
+            ->and($e->getLimit())->toBeNull()
+            ->and($e->getRemaining())->toBeNull()
+            ->and($e->getResetsAt())->toBeNull();
+
+        return;
+    }
+
+    $this->fail('Expected a RateLimitExceededException.');
+})->with([
+    'no headers' => [[]],
+    'unreadable headers' => [['Retry-After' => 'soon', 'X-RateLimit-Limit' => '-1', 'X-RateLimit-Remaining' => '', 'X-RateLimit-Reset' => 'tomorrow']],
+]);
