@@ -5,5 +5,28 @@
     "country": "DK",
     "registrationDate": "2024-01-01",
     "orgNo": "9999796418186",
-    "registryUrl": "https://directory.peppol.eu/public/locale-en_US/menuitem-search"
+    "registryUrl": "https://directory.peppol.eu/public/locale-en_US/menuitem-search",
+    "geoInfo": "Copenhagen",
+    "additionalInfo": null,
+    "websites": ["https://www.gs1.dk"],
+    "contacts": [
+        {"type": "Support", "name": "GS1 Denmark", "phoneNumber": "+45 39 27 85 27", "email": "info@gs1.dk"}
+    ],
+    "documentTypes": [
+        {
+            "id": "busdox-docid-qns::urn:oasis:names:specification:ubl:schema:xsd:Invoice-2::Invoice##urn:cen.eu:en16931:2017#compliant#urn:fdc:peppol.eu:2017:poacc:billing:3.0::2.1",
+            "type": "Invoice",
+            "name": "Peppol BIS 3.0",
+            "profiles": [
+                {"id": "urn:fdc:peppol.eu:2017:poacc:billing:01:1.0", "name": "Peppol BIS Billing 3.0", "supported": true},
+                {"id": "urn:example:unknown-process", "name": null, "supported": false}
+            ]
+        },
+        {
+            "id": "busdox-docid-qns::urn:example:schema::EndUserStatisticsReport##urn:example::1.0",
+            "type": "EndUserStatisticsReport",
+            "name": "End User Statistics Report",
+            "profiles": []
+        }
+    ]
 }
