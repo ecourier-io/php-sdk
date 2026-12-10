@@ -473,7 +473,22 @@ $participant = $ecourier->lookup()->findParticipant(
 echo $participant->entityName; // GLN Denmark
 echo $participant->mode->value; // Live
 echo $participant->orgNo;      // 9999796418186
+
+foreach ($participant->documentTypes as $documentType) {
+    echo $documentType->name; // Peppol BIS 3.0
+    $documentType->type;      // DocumentType::Invoice
+
+    foreach ($documentType->supportedProfiles() as $profile) {
+        echo $profile->name;  // Peppol BIS Billing 3.0
+    }
+}
 ```
+
+`findParticipant()` throws a `NotFoundException` when the participant is not registered on the network. A participant can be registered without a business card in the network's directory. Then `entityName`, `registrationDate` and `orgNo` are `null`, and `websites` and `contacts` are empty, but `documentTypes` still lists what it can receive. `orgNo` is also `null` when the business card has none, which is usual on Peppol.
+
+Each document type lists the profiles (processes) the participant accepts it with. `supported` on a profile says whether eCourier can send and receive documents with it, and `supportedProfiles()` returns only those. `type` is `null` for a document type this version of the SDK doesn't know.
+
+The business card also gives `geoInfo`, `additionalInfo`, `websites` and `contacts`, each contact with a `type`, `name`, `phoneNumber` and `email`.
 
 ### Identifier schemes
 
