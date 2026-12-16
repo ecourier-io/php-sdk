@@ -11,6 +11,7 @@ use Ecourier\Exceptions\EcourierException;
 use Ecourier\Exceptions\FailedDependencyException;
 use Ecourier\Exceptions\ForbiddenException;
 use Ecourier\Exceptions\GoneException;
+use Ecourier\Exceptions\IdempotencyConflictException;
 use Ecourier\Exceptions\NotFoundException;
 use Ecourier\Exceptions\PaymentRequiredException;
 use Ecourier\Exceptions\RateLimitExceededException;
@@ -95,12 +96,21 @@ class EcourierConnector extends Connector
                 403 => ForbiddenException::fromResponse($response),
                 404 => NotFoundException::fromResponse($response),
                 410 => GoneException::fromResponse($response),
-                422 => ValidationException::fromResponse($response),
+                422 => $this->isIdempotencyConflict($response)
+                    ? IdempotencyConflictException::fromResponse($response)
+                    : ValidationException::fromResponse($response),
                 424 => FailedDependencyException::fromResponse($response),
                 429 => RateLimitExceededException::fromResponse($response),
                 default => EcourierException::fromResponse($response),
             };
         });
+    }
+
+    private function isIdempotencyConflict(Response $response): bool
+    {
+        $body = json_decode($response->body(), true);
+
+        return is_array($body) && ($body['code'] ?? null) === 'Api.IdempotencyConflict';
     }
 
     public function companies(): CompaniesResource

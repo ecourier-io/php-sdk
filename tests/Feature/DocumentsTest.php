@@ -31,6 +31,7 @@ use Ecourier\Enums\Mode;
 use Ecourier\Enums\PaymentMeansCode;
 use Ecourier\Enums\SubmissionFormat;
 use Ecourier\Enums\TaxCategoryCode;
+use Ecourier\Exceptions\InvalidResponseFieldException;
 use Ecourier\Pagination\DocumentsPaginator;
 use Ecourier\Requests\Documents\GetDocumentHtmlRequest;
 use Ecourier\Requests\Documents\GetDocumentPdfRequest;
@@ -502,6 +503,146 @@ it('serializes invoice party and payment fields from the api schema', function (
         ]],
     ]);
 });
+
+// --- Idempotency ---
+
+it('sends no idempotency headers by default', function () {
+    $json = new SendDocumentAsJsonRequest(Channel::Peppol, minimalInvoice());
+    $xml = new SendDocumentAsXmlRequest('<Invoice/>', Channel::Peppol, IdentifierScheme::DK_CVR, '12345678', IdentifierScheme::GLN, '5790000123456');
+
+    foreach ([$json, $xml] as $request) {
+        expect($request->headers()->get('Idempotency-Key'))->toBeNull();
+        expect($request->headers()->get('Idempotency-Key-TTL'))->toBeNull();
+    }
+});
+
+it('sends the idempotency key and ttl with a json send', function () {
+    $mockClient = new MockClient([
+        SendDocumentAsJsonRequest::class => MockResponse::make(
+            body: file_get_contents(__DIR__ . '/../Fixtures/send-document.json'),
+            status: 201,
+            headers: ['Content-Type' => 'application/json', 'Idempotency-Key-Expires-At' => '2026-12-21T10:00:00.000000Z'],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    $document = $connector->documents()->sendJson(
+        Channel::Peppol,
+        minimalInvoice(),
+        idempotencyKey: '55b9bca1-5a24-40b1-afab-ce6f3a5cc6a9',
+        idempotencyKeyTtl: 604800,
+    );
+
+    expect($document->id)->toBe('01kmkdaf55vrrecfy70180tpr6');
+    expect($document->idempotencyKeyExpiresAt?->format(DATE_ATOM))->toBe('2026-12-21T10:00:00+00:00');
+    expect($document->replayed)->toBeFalse();
+    $mockClient->assertSent(function (SendDocumentAsJsonRequest $request, $response) {
+        $headers = $response->getPendingRequest()->headers();
+
+        return $headers->get('Idempotency-Key') === '55b9bca1-5a24-40b1-afab-ce6f3a5cc6a9'
+            && $headers->get('Idempotency-Key-TTL') === '604800'
+            && $headers->get('Content-Type') === 'application/json';
+    });
+});
+
+it('sends the idempotency key with an xml send and reads a replay', function () {
+    $mockClient = new MockClient([
+        SendDocumentAsXmlRequest::class => MockResponse::make(
+            body: file_get_contents(__DIR__ . '/../Fixtures/send-document.json'),
+            status: 201,
+            headers: [
+                'Content-Type' => 'application/json',
+                'Idempotency-Key-Expires-At' => '2026-12-17T10:00:00.000000Z',
+                'Idempotency-Replayed' => 'true',
+            ],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    $document = $connector->documents()->sendXml(
+        xml: '<Invoice/>',
+        channel: Channel::Peppol,
+        senderScheme: IdentifierScheme::DK_CVR,
+        senderId: '12345678',
+        recipientScheme: IdentifierScheme::GLN,
+        recipientId: '5790000123456',
+        idempotencyKey: 'order-42',
+    );
+
+    expect($document->replayed)->toBeTrue();
+    expect($document->idempotencyKeyExpiresAt?->format(DATE_ATOM))->toBe('2026-12-17T10:00:00+00:00');
+    $mockClient->assertSent(function (SendDocumentAsXmlRequest $request, $response) {
+        $headers = $response->getPendingRequest()->headers();
+
+        return $headers->get('Idempotency-Key') === 'order-42'
+            && $headers->get('Idempotency-Key-TTL') === null
+            && $headers->get('Ecourier-Channel') === 'Peppol'
+            && $headers->get('Content-Type') === 'application/xml';
+    });
+});
+
+it('leaves idempotency fields empty for a send without a key', function () {
+    $mockClient = new MockClient([
+        SendDocumentAsJsonRequest::class => MockResponse::make(
+            body: file_get_contents(__DIR__ . '/../Fixtures/send-document.json'),
+            status: 201,
+            headers: ['Content-Type' => 'application/json'],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    $document = $connector->documents()->sendJson(Channel::Peppol, minimalInvoice());
+
+    expect($document->idempotencyKeyExpiresAt)->toBeNull();
+    expect($document->replayed)->toBeFalse();
+});
+
+it('quotes an idempotency key that contains a comma', function (string $key, string $expected) {
+    $request = new SendDocumentAsJsonRequest(Channel::Peppol, minimalInvoice(), idempotencyKey: $key);
+
+    expect($request->headers()->get('Idempotency-Key'))->toBe($expected);
+})->with([
+    'comma' => ['order,42', '"order,42"'],
+    'already quoted' => ['"order,42"', '"order,42"'],
+    'no comma' => ['order-42', 'order-42'],
+]);
+
+it('rejects an idempotency key ttl without a key', function () {
+    new SendDocumentAsJsonRequest(Channel::Peppol, minimalInvoice(), idempotencyKeyTtl: 604800);
+})->throws(InvalidArgumentException::class, 'An idempotency key TTL requires an idempotency key.');
+
+it('rejects an idempotency key ttl without a key when sending xml', function () {
+    (new EcourierConnector(apiKey: 'pk_test_fake'))->documents()->sendXml(
+        xml: '<Invoice/>',
+        channel: Channel::Peppol,
+        senderScheme: IdentifierScheme::DK_CVR,
+        senderId: '12345678',
+        recipientScheme: IdentifierScheme::GLN,
+        recipientId: '5790000123456',
+        idempotencyKeyTtl: 604800,
+    );
+})->throws(InvalidArgumentException::class);
+
+it('throws an unexpected response exception for a malformed idempotency expiry', function () {
+    $mockClient = new MockClient([
+        SendDocumentAsJsonRequest::class => MockResponse::make(
+            body: file_get_contents(__DIR__ . '/../Fixtures/send-document.json'),
+            status: 201,
+            headers: ['Content-Type' => 'application/json', 'Idempotency-Key-Expires-At' => 'not a date'],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    $connector->documents()->sendJson(Channel::Peppol, minimalInvoice(), idempotencyKey: 'order-42');
+})->throws(InvalidResponseFieldException::class);
 
 // --- SendDocumentAsXmlRequest ---
 

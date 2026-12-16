@@ -21,6 +21,7 @@ use Ecourier\Requests\Documents\GetDocumentPdfRequest;
 use Ecourier\Requests\Documents\MarkDocumentDeliveredRequest;
 use Ecourier\Requests\Documents\SendDocumentAsJsonRequest;
 use Ecourier\Requests\Documents\SendDocumentAsXmlRequest;
+use InvalidArgumentException;
 use Saloon\Http\BaseResource;
 use Saloon\Http\Response;
 
@@ -54,11 +55,32 @@ class DocumentsResource extends BaseResource
         return $this->get($document)->dto();
     }
 
-    public function sendJson(Channel $channel, InvoiceDocumentData $document): SendDocumentData
-    {
-        return $this->connector->send(new SendDocumentAsJsonRequest($channel, $document))->dto();
+    /**
+     * @param string|null $idempotencyKey A unique key for this send. Retrying with the same key returns the original document instead of sending it twice.
+     * @param int|null $idempotencyKeyTtl How long the key lasts, in seconds. Requires a key. The API defaults to 24 hours and allows 86400 to 2592000.
+     *
+     * @throws InvalidArgumentException If a TTL is given without a key.
+     */
+    public function sendJson(
+        Channel $channel,
+        InvoiceDocumentData $document,
+        ?string $idempotencyKey = null,
+        ?int $idempotencyKeyTtl = null,
+    ): SendDocumentData {
+        return $this->connector->send(new SendDocumentAsJsonRequest(
+            channel: $channel,
+            document: $document,
+            idempotencyKey: $idempotencyKey,
+            idempotencyKeyTtl: $idempotencyKeyTtl,
+        ))->dto();
     }
 
+    /**
+     * @param string|null $idempotencyKey A unique key for this send. Retrying with the same key returns the original document instead of sending it twice.
+     * @param int|null $idempotencyKeyTtl How long the key lasts, in seconds. Requires a key. The API defaults to 24 hours and allows 86400 to 2592000.
+     *
+     * @throws InvalidArgumentException If a TTL is given without a key.
+     */
     public function sendXml(
         string $xml,
         Channel $channel,
@@ -66,6 +88,8 @@ class DocumentsResource extends BaseResource
         string $senderId,
         IdentifierScheme $recipientScheme,
         string $recipientId,
+        ?string $idempotencyKey = null,
+        ?int $idempotencyKeyTtl = null,
     ): SendDocumentData {
         return $this->connector->send(new SendDocumentAsXmlRequest(
             xml: $xml,
@@ -74,6 +98,8 @@ class DocumentsResource extends BaseResource
             senderId: $senderId,
             recipientScheme: $recipientScheme,
             recipientId: $recipientId,
+            idempotencyKey: $idempotencyKey,
+            idempotencyKeyTtl: $idempotencyKeyTtl,
         ))->dto();
     }
 

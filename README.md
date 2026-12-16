@@ -294,6 +294,33 @@ $document = $ecourier->documents()->sendXml(
 );
 ```
 
+### Retrying a send safely
+
+Pass an `idempotencyKey` to `sendJson()` or `sendXml()` so that a retry cannot send the same document twice. Generate a unique key for each document you intend to send, and save it with the document before the first attempt. Keys are case-sensitive and shared by both send methods and all API keys of the same team and mode.
+
+```php
+use Ecourier\Exceptions\IdempotencyConflictException;
+
+$document = $ecourier->documents()->sendJson(
+    Channel::Peppol,
+    $invoice,
+    idempotencyKey: '55b9bca1-5a24-40b1-afab-ce6f3a5cc6a9',
+    idempotencyKeyTtl: 7 * 24 * 60 * 60, // optional: 7 days
+);
+
+$document->id;                      // the same ID on every retry with this key
+$document->idempotencyKeyExpiresAt; // DateTimeImmutable in UTC
+$document->replayed;                // true when the API returned a document it had already accepted
+```
+
+If a send times out or fails with a server error, retry the same request with the same key before the key expires. A replay creates no new delivery, webhook or charge. At or after expiry, the same key starts a new send.
+
+- A key lasts 24 hours from acceptance by default. `idempotencyKeyTtl` sets a lifetime in seconds from `86400` (24 hours) to `2592000` (30 days). A retry keeps the original expiry.
+- A key is 1 to 255 printable ASCII characters and cannot contain double quotes. The SDK quotes a key that contains a comma. The API rejects an invalid key or TTL with a `BadRequestException`, whose error code is `Api.InvalidIdempotencyKey` or `Api.InvalidIdempotencyKeyTtl`.
+- A TTL without a key throws `InvalidArgumentException` before any request is made.
+- Reusing a key for a different request throws an `IdempotencyConflictException`. For XML, the bytes and the routing arguments must match exactly.
+- If the API refused the send, e.g. with a `ValidationException` or `PaymentRequiredException`, you can fix the problem and reuse the key.
+
 ### Get a single document
 
 ```php
@@ -660,6 +687,7 @@ The SDK throws a typed exception for every error response from the API — no ch
 | `NotFoundException` | Resource does not exist |
 | `GoneException` | The document content has expired |
 | `ValidationException` | Invalid request payload, or a request the API refuses, such as deleting a company that still has participants |
+| `IdempotencyConflictException` | The idempotency key of a send was already used for a different request. Extends `ValidationException` |
 | `FailedDependencyException` | An upstream registry or network lookup failed |
 | `RateLimitExceededException` | The team sent more requests than its rate limit allows |
 | `EcourierException` | Any other error, such as a server error or a non-JSON response like a proxy's 502 page |

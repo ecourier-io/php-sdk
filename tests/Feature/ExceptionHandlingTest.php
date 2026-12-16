@@ -19,6 +19,7 @@ use Ecourier\Exceptions\EcourierException;
 use Ecourier\Exceptions\FailedDependencyException;
 use Ecourier\Exceptions\ForbiddenException;
 use Ecourier\Exceptions\GoneException;
+use Ecourier\Exceptions\IdempotencyConflictException;
 use Ecourier\Exceptions\NotFoundException;
 use Ecourier\Exceptions\PaymentRequiredException;
 use Ecourier\Exceptions\RateLimitExceededException;
@@ -100,6 +101,50 @@ it('throws validation exception on 422 with errors', function () {
         throw $e;
     }
 })->throws(ValidationException::class);
+
+it('throws idempotency conflict exception on 422 with the conflict code', function () {
+    $mockClient = new MockClient([
+        SendDocumentAsJsonRequest::class => MockResponse::make(
+            body: json_encode([
+                'message' => 'This Idempotency-Key was already used for a different document request.',
+                'code' => 'Api.IdempotencyConflict',
+            ]),
+            status: 422,
+            headers: ['Content-Type' => 'application/json'],
+        ),
+    ]);
+
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mockClient);
+
+    $request = new SendDocumentAsJsonRequest(Channel::Peppol, new InvoiceDocumentData(
+        type: InvoiceDocumentType::Invoice,
+        id: 'INV-001',
+        issueDate: '2024-06-01',
+        currency: Currency::DKK,
+        supplier: new InvoicePartyData(
+            participant: new ParticipantIdentifier(IdentifierScheme::DK_CVR, '12345678'),
+            name: 'Acme Danmark A/S',
+            simplifiedAddress: new SimplifiedAddressData('Vestergade 1', 'Copenhagen', '1456', 'DK'),
+        ),
+        customer: new InvoicePartyData(
+            participant: new ParticipantIdentifier(IdentifierScheme::DK_CVR, '87654321'),
+            name: 'Customer ApS',
+            simplifiedAddress: new SimplifiedAddressData('Nørregade 2', 'Aarhus', '8000', 'DK'),
+        ),
+        lines: [new InvoiceLineData(id: 1, name: 'Consulting')],
+        totals: new InvoiceTotalsData('1000.00', '250.00', '1250.00'),
+    ), idempotencyKey: 'order-42');
+
+    try {
+        $connector->send($request);
+    } catch (IdempotencyConflictException $e) {
+        expect($e)->toBeInstanceOf(ValidationException::class);
+        expect($e->getErrorCode())->toBe('Api.IdempotencyConflict');
+        expect($e->getCode())->toBe(422);
+        throw $e;
+    }
+})->throws(IdempotencyConflictException::class);
 
 it('throws validation exception on 422 without errors', function () {
     $mockClient = new MockClient([
