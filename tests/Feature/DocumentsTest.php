@@ -153,7 +153,13 @@ it('can move a document back to ready', function () {
 });
 
 it('preserves UBL filters and normalizes creation bounds to UTC', function () {
-    $request = new GetDocumentsRequest(
+    $mock = new MockClient([
+        GetDocumentsRequest::class => MockResponse::make(['data' => [], 'meta' => ['current_page' => 1, 'last_page' => 1]]),
+    ]);
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mock);
+
+    $documents = $connector->documents()->list(
         type: [DocumentType::CatalogueRequest, DocumentType::UtilityStatement],
         ublId: ['0007,42', ' 09 '],
         ublUuid: ' abc ',
@@ -161,7 +167,9 @@ it('preserves UBL filters and normalizes creation bounds to UTC', function () {
         createdTo: new DateTimeImmutable('2026-03-06T00:00:00.001200Z'),
     );
 
-    $filters = $request->query()->get('filter');
+    iterator_to_array($documents->items());
+    parse_str($mock->getLastResponse()->getPsrRequest()->getUri()->getQuery(), $query);
+    $filters = $query['filter'];
     expect($filters['type'])->toBe(['CatalogueRequest', 'UtilityStatement']);
     expect($filters['ubl_id'])->toBe(['0007,42', ' 09 ']);
     expect($filters['ubl_uuid'])->toBe([' abc ']);
@@ -169,7 +177,7 @@ it('preserves UBL filters and normalizes creation bounds to UTC', function () {
     expect($filters['created_to'])->toBe('2026-03-06T00:00:00.0012Z');
 });
 
-it('sends independent idempotency headers on JSON and XML submissions', function () {
+it('preserves idempotency keys on JSON and XML submissions', function (string $key) {
     $mock = new MockClient([
         SendDocumentAsJsonRequest::class => MockResponse::make(['id' => 'json'], 201),
         SendDocumentAsXmlRequest::class => MockResponse::make(['id' => 'xml'], 201),
@@ -177,33 +185,50 @@ it('sends independent idempotency headers on JSON and XML submissions', function
     $connector = new EcourierConnector(apiKey: 'pk_test_fake');
     $connector->withMockClient($mock);
     $documents = $connector->documents();
-    $documents->sendJson(Channel::Peppol, minimalInvoice(), '"job,7"', 172800);
-    $documents->sendXml('<invoice/>', Channel::Peppol, IdentifierScheme::GLN, 'a', IdentifierScheme::GLN, 'b', 'job-8');
 
-    $mock->assertSent(function (SendDocumentAsJsonRequest $request, $response): bool {
-        $headers = $response->getPendingRequest()->headers();
+    $documents->sendJson(Channel::Peppol, minimalInvoice(), $key, 172800);
+    $json = $mock->getLastResponse()->getPsrRequest();
+    expect($json->getHeader('Idempotency-Key'))->toBe([$key]);
+    expect($json->getHeader('Idempotency-Key-TTL'))->toBe(['172800']);
 
-        return $headers->get('Idempotency-Key') === '"job,7"' && $headers->get('Idempotency-Key-TTL') === '172800';
-    });
-    $mock->assertSent(function (SendDocumentAsXmlRequest $request, $response): bool {
-        $headers = $response->getPendingRequest()->headers();
-
-        return $headers->get('Idempotency-Key') === 'job-8' && $headers->get('Idempotency-Key-TTL') === null;
-    });
+    $documents->sendXml('<invoice/>', Channel::Peppol, IdentifierScheme::GLN, 'a', IdentifierScheme::GLN, 'b', $key);
+    $xml = $mock->getLastResponse()->getPsrRequest();
+    expect($xml->getHeader('Idempotency-Key'))->toBe([$key]);
+    expect($xml->hasHeader('Idempotency-Key-TTL'))->toBeFalse();
     $mock->assertSentCount(2);
-});
+})->with(['job-7', 'job 7', '"job,7"', '" job-7 "']);
 
 it('leaves lifetime validation to the API even without a key', function () {
-    $request = new SendDocumentAsJsonRequest(Channel::Peppol, minimalInvoice(), idempotencyKeyTtl: 0);
-    $headers = $request->headers()->all();
+    $mock = new MockClient([SendDocumentAsJsonRequest::class => MockResponse::make(['id' => 'json'], 201)]);
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mock);
 
-    expect($headers)->not()->toHaveKey('Idempotency-Key');
-    expect($headers['Idempotency-Key-TTL'])->toBe('0');
+    $connector->documents()->sendJson(Channel::Peppol, minimalInvoice(), idempotencyKeyTtl: 0);
+    $request = $mock->getLastResponse()->getPsrRequest();
+    expect($request->hasHeader('Idempotency-Key'))->toBeFalse();
+    expect($request->getHeader('Idempotency-Key-TTL'))->toBe(['0']);
 });
 
-it('rejects invalid key header values', function (string $key) {
-    (new SendDocumentAsJsonRequest(Channel::Peppol, minimalInvoice(), $key))->headers();
-})->throws(InvalidArgumentException::class)->with(["a\rb", "a\nb", "a\0b"]);
+it('rejects invalid idempotency keys before sending JSON or XML', function (string $key) {
+    $mock = new MockClient([]);
+    $connector = new EcourierConnector(apiKey: 'pk_test_fake');
+    $connector->withMockClient($mock);
+    $documents = $connector->documents();
+
+    expect(fn() => $documents->sendJson(Channel::Peppol, minimalInvoice(), $key))
+        ->toThrow(InvalidArgumentException::class);
+    expect(fn() => $documents->sendXml('<invoice/>', Channel::Peppol, IdentifierScheme::GLN, 'a', IdentifierScheme::GLN, 'b', $key))
+        ->toThrow(InvalidArgumentException::class);
+    $mock->assertSentCount(0);
+})->with([
+    'leading space' => ' job-7',
+    'trailing space' => 'job-7 ',
+    'leading tab' => "\tjob-7",
+    'trailing tab' => "job-7\t",
+    'carriage return' => "a\rb",
+    'line feed' => "a\nb",
+    'NUL' => "a\0b",
+]);
 
 // --- GetDocumentsRequest ---
 

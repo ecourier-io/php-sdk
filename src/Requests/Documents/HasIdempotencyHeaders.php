@@ -14,12 +14,18 @@ trait HasIdempotencyHeaders
     {
         $headers = [];
 
-        if ($this->idempotencyKey !== null) {
-            if (strpbrk($this->idempotencyKey, "\r\n\0") !== false) {
+        $key = $this->idempotencyKey;
+        if ($key !== null) {
+            if (strpbrk($key, "\r\n\0") !== false) {
                 throw new InvalidArgumentException('Invalid header value for idempotencyKey.');
             }
 
-            $headers['Idempotency-Key'] = $this->idempotencyKey;
+            // Guzzle trims outer spaces and tabs, which could turn two keys into one.
+            if (trim($key, " \t") !== $key) {
+                throw new InvalidArgumentException('idempotencyKey cannot start or end with a space or tab.');
+            }
+
+            $headers['Idempotency-Key'] = $key;
         }
 
         if ($this->idempotencyKeyTtl !== null) {
