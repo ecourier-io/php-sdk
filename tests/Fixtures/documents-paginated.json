@@ -11,6 +11,10 @@
                 "id": "0101knwp96k3ggvkra831yrd74zh",
                 "name": "Acme Danmark A/S"
             },
+            "ubl": {
+                "id": "0007,42",
+                "uuid": null
+            },
             "web_url": "https://app.ecourier.io/live/acme-danmark/documents/01kmkdaf55vrrecfy70180tpr6"
         }
     ],

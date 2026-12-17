@@ -160,6 +160,19 @@ $response->status(); // 204
 
 ## Documents
 
+Filter the list by `type`, `ublId` or `ublUuid`. Each accepts multiple values.
+Spaces, commas and leading zeroes are part of an identifier. Each list item exposes
+`$document->ubl->id` and `$document->ubl->uuid` when available. The creation window includes `createdFrom`
+and excludes `createdTo`. Use `DateTimeImmutable` values for both bounds.
+The SDK converts the bounds to UTC. The API accepts up to six fractional digits.
+
+For JSON and XML sends, set `idempotencyKey` to identify one submission.
+If the outcome is uncertain, repeat the same request with the same key in the same team
+and mode before expiry to get the original document ID. A different request with that
+key returns HTTP 422 (`Api.IdempotencyConflict`). Quote keys containing commas.
+The default lifetime is 24 hours. Set `idempotencyKeyTtl` in seconds (86400 to 2592000).
+The SDK does not retry automatically. A send without a key or after expiry can create a duplicate.
+
 Documents are the core of eCourier — they represent invoices, credit notes and other documents moving through the network.
 
 ### Send a document as JSON
@@ -638,6 +651,9 @@ $documents = $ecourier->documents()->list(
     companyId: '0101knwp96k3ggvkra831yrd74zh',
     direction: Direction::Send,
     perPage:   50,
+    ublId:     ['0023', '0042'],
+    createdFrom: new DateTimeImmutable('2026-03-01T00:00:00Z'),
+    createdTo:   new DateTimeImmutable('2026-04-01T00:00:00Z'),
 );
 
 foreach ($documents->items() as $document) {

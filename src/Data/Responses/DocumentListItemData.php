@@ -27,6 +27,7 @@ final readonly class DocumentListItemData
         public DateTimeImmutable $createdAt,
         public ?DocumentCompanyData $company,
         public string $webUrl,
+        public DocumentListUblData $ubl = new DocumentListUblData(null, null),
     ) {}
 
     public static function fromArray(array $data): self
@@ -40,6 +41,7 @@ final readonly class DocumentListItemData
             createdAt: self::date($data, 'created_at'),
             company: isset($data['company']) ? DocumentCompanyData::fromArray(self::object($data, 'company')) : null,
             webUrl: self::string($data, 'web_url'),
+            ubl: DocumentListUblData::fromArray(self::object($data, 'ubl')),
         );
     }
 }

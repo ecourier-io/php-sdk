@@ -17,6 +17,7 @@ use Saloon\Traits\Body\HasXmlBody;
 class SendDocumentAsXmlRequest extends Request implements HasBody
 {
     use HasXmlBody;
+    use HasIdempotencyHeaders;
 
     protected Method $method = Method::POST;
 
@@ -27,6 +28,8 @@ class SendDocumentAsXmlRequest extends Request implements HasBody
         private readonly string $senderId,
         private readonly IdentifierScheme $recipientScheme,
         private readonly string $recipientId,
+        private readonly ?string $idempotencyKey = null,
+        private readonly ?int $idempotencyKeyTtl = null,
     ) {}
 
     public function resolveEndpoint(): string
@@ -37,6 +40,7 @@ class SendDocumentAsXmlRequest extends Request implements HasBody
     protected function defaultHeaders(): array
     {
         return [
+            ...$this->idempotencyHeaders(),
             'Content-Type' => 'application/xml',
             'Ecourier-Channel' => $this->channel->value,
             'Ecourier-Sender-Scheme' => $this->senderScheme->value,
