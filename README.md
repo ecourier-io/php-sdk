@@ -294,6 +294,25 @@ $document = $ecourier->documents()->sendXml(
 );
 ```
 
+### Retrying a submission with an idempotency key
+
+Both `sendJson()` and `sendXml()` accept an `idempotencyKey`. Save a unique key with each submission so you can reuse it if the response is lost.
+
+```php
+$document = $ecourier->documents()->sendJson(
+    Channel::Peppol,
+    $invoice,
+    idempotencyKey: $submissionKey,
+    idempotencyKeyTtl: 172800, // 48 hours
+);
+```
+
+The SDK does not retry automatically. Repeat the same request with the same key, team and mode before the key expires to get the original document ID. Reusing the key for a different request before expiry returns HTTP 422 (`Api.IdempotencyConflict`).
+
+Keys expire after 24 hours by default. You can set `idempotencyKeyTtl` to 86400–2592000 seconds. Sending again without a key or after expiry can create a duplicate.
+
+The SDK throws `InvalidArgumentException` if a key starts or ends with a space or tab. To preserve those spaces or include a comma, pass the double quotes as part of the key, as in `'" job-7 "'` or `'"job,7"'`.
+
 ### Get a single document
 
 ```php
@@ -327,7 +346,7 @@ if ($document->validation->hasErrors()) {
 
 ### List documents
 
-`list()` returns a lazy paginator of `DocumentListItemData`, newest first. See [Pagination](#pagination) for the full API. Use `find()` to get a document's full details.
+`list()` returns a lazy paginator of `DocumentListItemData`, newest first. Each item exposes `$document->ubl->id` and `$document->ubl->uuid` when available. See [Filtering](#filtering) and [Pagination](#pagination) for examples. Use `find()` to get a document's full details.
 
 ### Retrieve document content
 
@@ -625,7 +644,9 @@ $documents = $ecourier->documents()
 
 ### Filtering
 
-Only matching documents are returned:
+The `type`, `ublId` and `ublUuid` filters each accept one value or a list. Spaces, commas and leading zeroes are part of an identifier.
+
+The creation window includes `createdFrom` and excludes `createdTo`. Pass each bound as a `DateTimeImmutable`. The SDK converts it to UTC. The API accepts up to six fractional digits.
 
 ```php
 use Ecourier\Enums\DocumentStatus;
@@ -633,11 +654,14 @@ use Ecourier\Enums\Channel;
 use Ecourier\Enums\Direction;
 
 $documents = $ecourier->documents()->list(
-    status:    DocumentStatus::Delivered,
-    channel:   Channel::Peppol,
-    companyId: '0101knwp96k3ggvkra831yrd74zh',
-    direction: Direction::Send,
-    perPage:   50,
+    status:      DocumentStatus::Delivered,
+    channel:     Channel::Peppol,
+    companyId:   '0101knwp96k3ggvkra831yrd74zh',
+    direction:   Direction::Send,
+    perPage:     50,
+    ublId:       ['0023', '0042'],
+    createdFrom: new DateTimeImmutable('2026-03-01T00:00:00Z'),
+    createdTo:   new DateTimeImmutable('2026-04-01T00:00:00Z'),
 );
 
 foreach ($documents->items() as $document) {

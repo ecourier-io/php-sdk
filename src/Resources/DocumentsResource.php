@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Ecourier\Resources;
 
+use DateTimeImmutable;
 use Ecourier\Data\Responses\DocumentData;
 use Ecourier\Data\Requests\Invoice\InvoiceDocumentData;
 use Ecourier\Data\Responses\SendDocumentData;
 use Ecourier\Enums\Channel;
 use Ecourier\Enums\Direction;
 use Ecourier\Enums\DocumentStatus;
+use Ecourier\Enums\DocumentType;
 use Ecourier\Enums\IdentifierScheme;
 use Ecourier\Enums\Locale;
 use Ecourier\Pagination\DocumentsPaginator;
@@ -32,6 +34,11 @@ class DocumentsResource extends BaseResource
         string|array|null $companyId = null,
         Direction|array|null $direction = null,
         int $perPage = 25,
+        DocumentType|array|null $type = null,
+        string|array|null $ublId = null,
+        string|array|null $ublUuid = null,
+        ?DateTimeImmutable $createdFrom = null,
+        ?DateTimeImmutable $createdTo = null,
     ): DocumentsPaginator {
         $request = new GetDocumentsRequest(
             status: $status,
@@ -39,6 +46,11 @@ class DocumentsResource extends BaseResource
             companyId: $companyId,
             direction: $direction,
             perPage: $perPage,
+            type: $type,
+            ublId: $ublId,
+            ublUuid: $ublUuid,
+            createdFrom: $createdFrom,
+            createdTo: $createdTo,
         );
 
         return new DocumentsPaginator($this->connector, $request);
@@ -54,9 +66,18 @@ class DocumentsResource extends BaseResource
         return $this->get($document)->dto();
     }
 
-    public function sendJson(Channel $channel, InvoiceDocumentData $document): SendDocumentData
-    {
-        return $this->connector->send(new SendDocumentAsJsonRequest($channel, $document))->dto();
+    public function sendJson(
+        Channel $channel,
+        InvoiceDocumentData $document,
+        ?string $idempotencyKey = null,
+        ?int $idempotencyKeyTtl = null,
+    ): SendDocumentData {
+        return $this->connector->send(new SendDocumentAsJsonRequest(
+            $channel,
+            $document,
+            $idempotencyKey,
+            $idempotencyKeyTtl,
+        ))->dto();
     }
 
     public function sendXml(
@@ -66,6 +87,8 @@ class DocumentsResource extends BaseResource
         string $senderId,
         IdentifierScheme $recipientScheme,
         string $recipientId,
+        ?string $idempotencyKey = null,
+        ?int $idempotencyKeyTtl = null,
     ): SendDocumentData {
         return $this->connector->send(new SendDocumentAsXmlRequest(
             xml: $xml,
@@ -74,6 +97,8 @@ class DocumentsResource extends BaseResource
             senderId: $senderId,
             recipientScheme: $recipientScheme,
             recipientId: $recipientId,
+            idempotencyKey: $idempotencyKey,
+            idempotencyKeyTtl: $idempotencyKeyTtl,
         ))->dto();
     }
 
